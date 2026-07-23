@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DATADIR="$HOME/.local/share/mariadb"
+RUNDIR="$HOME/.local/run"
+LOGDIR="$HOME/.local/log"
+WPDIR="$HOME/sites/wordpress"
+
+mkdir -p "$DATADIR" "$RUNDIR" "$LOGDIR" "$WPDIR"
+
+# /run is tmpfs — recreate on every container start
+sudo mkdir -p /run/php /run/nginx /var/log/nginx /var/lib/nginx
+sudo chown -R coder:coder /run/php /run/nginx /var/log/nginx /var/lib/nginx
+
+# nginx needs to traverse /home/coder
+chmod 755 "$HOME"
+
+# --- MariaDB ---------------------------------------------------------------
+if [ ! -d "$DATADIR/mysql" ]; then
+  echo "Initializing MariaDB data directory..."
+  mariadb-install-db --user=coder --datadir="$DATADIR" >/dev/null
+fi
+
+if ! mariadb-admin --socket="$RUNDIR/mysqld.sock" ping >/dev/null 2>&1; then
+  mariadbd-safe --datadir="$DATADIR" >"$LOGDIR/mariadb.log" 2>&1 &
+  for _ in $(seq 1 60); do
+    mariadb-admin --socket="$RUNDIR/mysqld.sock" ping >/dev/null 2>&1 && break
+    sleep 1
+  done
+fi
+
+# --- WordPress (first boot only) -------------------------------------------
+if [ ! -f "$WPDIR/wp-config.php" ]; then
+  echo "Bootstrapping WordPress..."
+  sudo mariadb -u root --socket="$RUNDIR/mysqld.sock" -e \
+    "CREATE DATABASE IF NOT EXISTS wordpress;
+     CREATE USER IF NOT EXISTS 'wp'@'localhost' IDENTIFIED BY 'wp';
+     GRANT ALL ON wordpress.* TO 'wp'@'localhost';
+     FLUSH PRIVILEGES;"
+
+  cd "$WPDIR"
+  wp core download
+  wp config create \
+    --dbname=wordpress \
+    --dbuser=wp \
+    --dbpass=wp \
+    --dbhost="localhost:$RUNDIR/mysqld.sock"
+  wp core install \
+    --url=http://localhost:8080 \
+    --title="Dev" \
+    --admin_user=admin \
+    --admin_password=admin \
+    --admin_email=dev@example.test
+fi
+
+# --- Web stack -------------------------------------------------------------
+sudo /usr/sbin/php-fpm8.3 --daemonize || true
+sudo /usr/sbin/nginx || true
+
+echo "Ready → http://localhost:8080  (admin/admin)"

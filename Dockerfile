@@ -87,6 +87,35 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
  && rm -rf /var/lib/apt/lists/*
 
 # ---------------------------------------------------------------------------
+# Ruby via rbenv (compiled from source) + Rails
+# ---------------------------------------------------------------------------
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    libssl-dev \
+    libreadline-dev \
+    zlib1g-dev \
+    libyaml-dev \
+    libffi-dev \
+    libgmp-dev \
+    libpq-dev \
+    libsqlite3-dev \
+    libmariadb-dev \
+    autoconf \
+    bison \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV RBENV_ROOT=/opt/rbenv
+ENV PATH="${RBENV_ROOT}/shims:${RBENV_ROOT}/bin:${PATH}"
+
+ARG RUBY_VERSION=3.4.10
+RUN git clone --depth 1 https://github.com/rbenv/rbenv.git ${RBENV_ROOT} \
+ && git clone --depth 1 https://github.com/rbenv/ruby-build.git ${RBENV_ROOT}/plugins/ruby-build \
+ && rbenv install ${RUBY_VERSION} \
+ && rbenv global ${RUBY_VERSION} \
+ && gem install bundler rails --no-document \
+ && chown -R coder:coder ${RBENV_ROOT}
+
+# ---------------------------------------------------------------------------
 # PHP-FPM runs as coder
 # ---------------------------------------------------------------------------
 RUN sed -i 's/^user = www-data/user = coder/' \

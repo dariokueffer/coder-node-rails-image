@@ -5,6 +5,7 @@ DATADIR="$HOME/.local/share/mariadb"
 RUNDIR="$HOME/.local/run"
 LOGDIR="$HOME/.local/log"
 WPDIR="$HOME/sites/wordpress"
+APIDIR="$HOME/sites/api"
 
 mkdir -p "$DATADIR" "$RUNDIR" "$LOGDIR" "$WPDIR"
 
@@ -51,10 +52,25 @@ if [ ! -f "$WPDIR/wp-config.php" ]; then
     --admin_user=admin \
     --admin_password=admin \
     --admin_email=dev@example.test
+
+  # Derive site URL from the request host so it works on any port/hostname
+  if ! grep -q "HTTP_HOST" "$WPDIR/wp-config.php"; then
+    sed -i "/That's all, stop editing/i if (isset(\$_SERVER['HTTP_HOST'])) {\n    \$scheme = (!empty(\$_SERVER['HTTP_X_FORWARDED_PROTO']) \&\& \$_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') ? 'https' : 'http';\n    define('WP_HOME',    \$scheme . '://' . \$_SERVER['HTTP_HOST']);\n    define('WP_SITEURL', \$scheme . '://' . \$_SERVER['HTTP_HOST']);\n}" "$WPDIR/wp-config.php"
+  fi
+fi
+
+# --- Rails (if an app is present) ------------------------------------------
+if [ -f "$APIDIR/Gemfile" ]; then
+  echo "Installing Rails dependencies..."
+  cd "$APIDIR"
+  bundle install || echo "bundle install failed — run it manually in $APIDIR"
 fi
 
 # --- Web stack -------------------------------------------------------------
 sudo /usr/sbin/php-fpm8.3 --daemonize || true
 sudo /usr/sbin/nginx || true
 
-echo "Ready → http://localhost:8080  (admin/admin)"
+echo "Ready → WordPress http://localhost:8080 (admin/admin)"
+if [ -f "$APIDIR/Gemfile" ]; then
+  echo "         Rails: cd ~/sites/api && rails s   → http://localhost:3000"
+fi
